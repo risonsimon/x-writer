@@ -18,3 +18,7 @@ If X gives your account a different editor, the editor may not appear.
 Writer hides the home timeline. X can still load it in the background. Writer redirects Explore, search and notifications to the editor. Direct links to posts and profiles still work.
 
 To restore the usual interface, disable X Writer at chrome://extensions and reload your X tabs. There is no time limit. Removing the extension deletes its local drafts.
+
+## License
+
+X Writer is licensed under the [Apache License, Version 2.0](LICENSE).
