@@ -1,0 +1,60 @@
+html[xw] { --rail: 274px; --pad: 9px; }
+html[xw-small] { --rail: 9px }
+html[xw] :is(nav,header) a:is([href^="/explore"],[href^="/notifications"],[href^="/search"]) {display:none!important}
+html[xw] [data-testid=sidebarColumn],html[xw] main + aside {display:none!important}
+html[xw-home] {overflow:hidden!important;background:#111!important;color-scheme:dark}
+html[xw-home] body {background:transparent!important}
+html[xw-home] body::before {
+ content:"";position:fixed;inset:var(--pad) var(--pad) var(--pad) var(--rail);
+ background:linear-gradient(#130e0c30,#130e0c30), var(--scene) center/cover no-repeat #201a18;
+ border-radius:17px;box-shadow:inset 0 0 0 1px #ffffff18;
+}
+html[xw-home] body>div:has(main):not([xw-path]),
+html[xw-home] [xw-path]>:not([xw-path],[xw-form]) {visibility:hidden!important;pointer-events:none!important}
+html[xw-home] [xw-path] {
+ background:transparent!important;border:none!important;box-shadow:none!important;
+ pointer-events:none!important;transform:none!important;overflow:visible!important;
+}
+html[xw-home] [xw-path]:has(>[xw-form]) {
+ position:fixed!important; inset:0 0 0 var(--rail)!important; display:flex!important;
+ align-items:center!important;justify-content:center!important; width:auto!important;
+ max-width:none!important; height:auto!important; z-index:2;
+}
+[xw-form] {
+ --x-fg-primary:#fafafa;--x-fg-secondary:#ddd;--x-fg-tertiary:#eee;
+ pointer-events:auto!important;visibility:visible!important;position:relative!important;
+ width:min(738px,calc(100% - 44px))!important; margin-top:42px!important;
+ background:linear-gradient(115deg,#251f1ddd,#100f10dc 63%)!important;
+ border:1px solid #ffffff4a!important;border-radius:24px!important;
+ backdrop-filter:blur(19px);box-shadow:0 12px 35px #0005,inset 0 1px #fff1;
+ padding:8px 7px 5px!important;color:white!important;
+}
+[xw-form]::before {
+ content:"What’s on your mind today?"; position:absolute;bottom:calc(100% + 28px);
+ width:100%;left:0;text-align:center;font:500 clamp(20px,2.1vw,27px)/1.2 -apple-system,BlinkMacSystemFont,Arial,sans-serif;
+ letter-spacing:-1px;text-shadow:0 1px 9px #000;color:white;
+}
+[xw-form]>div:first-child {max-height:70vh;overflow:auto;scrollbar-width:thin}
+[xw-form]>div>div:has(textarea)>:first-child:not(:has(textarea)),
+[xw-form] .typefully-save-draft-button {display:none!important}
+[xw-form] textarea::placeholder {color:#eee!important;opacity:1}
+[xw-form] textarea,[xw-form] textarea + div,[xw-form] div:has(>textarea)>div {font-size:18px!important}
+[xw-form] div:has(>textarea)>div {color:#fff!important}
+[xw-form] div:has(>textarea){min-height:64px}
+[xw-form] button[aria-label] {color:#eee!important}
+[xw-form] [xw-post] {background:white!important;color:#141414!important;min-width:78px;border-radius:99px}
+[xw-form] [xw-post]:disabled {opacity:.4!important}
+#xw-save {font:500 14px -apple-system,Arial,sans-serif;border:1px solid #ffffff30;color:#eee!important;
+ border-radius:99px;height:36px;padding:0 13px;background:#ffffff06;display:flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
+#xw-save:disabled {opacity:.48;cursor:default}
+#xw-save:hover {background:#fff2}
+@media(max-width:1050px){html[xw]:not([xw-small]){--rail:224px}}
+@media(max-width:890px){#xw-save span{display:none}#xw-save{padding:0 9px}}
+@media(max-width:680px){[xw-form]{padding:0!important;width:calc(100% - 24px)!important}
+[xw-form] div:has(>[xw-post]){gap:4px!important}[xw-form] [xw-post]{min-width:55px}}
+html[xw-home] body>#stats-container {display:none!important}
+html[xw-home] body>div:not([xw-path]) article {visibility:hidden!important}
+html[xw-home] [xw-path] {visibility:visible!important}
+@media(max-width:640px){
+ html[xw-home] [xw-path]:has(>[xw-form]) {display:flex!important}
+}
