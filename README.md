@@ -8,6 +8,7 @@
 Use the English X interface. The extension uses the X home page editor with a textarea.
 If X gives your account a different editor, the editor may not appear.
 
+- To start a thread, enter the first post and select +. Add each subsequent post in the X dialog. Select Post all only when the thread is ready.
 - Select the calendar icon to set the date and time. Check the time zone. Complete the schedule in X. Use View Scheduled Posts in the calendar to check the result.
 - Save draft stores only the text in Chrome on this device. Select a saved draft to edit it. Select × to delete it. Posting does not delete the saved copy. Check media, polls and schedule settings before you post.
 - Select My profile to update My posts. Writer stores up to 40 recent post excerpts and links from the profile in Chrome. The search button filters these entries and saved drafts.

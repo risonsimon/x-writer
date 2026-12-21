@@ -58,3 +58,15 @@ html[xw-home] [xw-path] {visibility:visible!important}
 @media(max-width:640px){
  html[xw-home] [xw-path]:has(>[xw-form]) {display:flex!important}
 }
+
+/* The thread dialog lives in a separate portal above the home timeline. */
+html[xw-thread] {--rail:9px!important}
+html[xw-thread] body>div:has(main):not(:has([role=dialog])) {
+ opacity:0!important;pointer-events:none!important
+}
+html[xw-thread] [role=dialog]:has(form textarea) {
+ --x-modal-width:738px!important;
+ background:linear-gradient(115deg,#251f1df5,#100f10f5)!important;
+ border:1px solid #ffffff4a!important;border-radius:24px!important;
+ backdrop-filter:blur(19px);color:white!important
+}

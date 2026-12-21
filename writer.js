@@ -2,9 +2,10 @@
   const root = document.documentElement
   const local = chrome.storage.local
   const home = () => /^\/(home\/?)?$/.test(location.pathname)
+  const composing = () => /^\/compose\/(post|tweet)\/?$/.test(location.pathname)
   const blocked = () => /^\/(notifications|explore|search|i\/trends)(\/|$)/.test(location.pathname)
   root.setAttribute('xw','')
-  root.toggleAttribute('xw-home',home() || blocked())
+  root.toggleAttribute('xw-home',home() || composing() || blocked())
   const host = document.createElement('x-writer')
   const ui = host.attachShadow({mode:'closed'})
   const $ = selector => ui.querySelector(selector)
@@ -197,10 +198,14 @@
       refresh()
     }
     const writing = home() && !document.querySelector('a[href="/login"],a[href="/i/flow/login"]')
-    root.toggleAttribute('xw-home',writing)
+    // X moves the home editor into a separate dialog for threads.
+    const thread = composing()
+    root.toggleAttribute('xw-home',writing || thread)
+    root.toggleAttribute('xw-thread',thread)
     $('#home').hidden = !writing
-    $('#back').hidden = writing || !account
+    $('#back').hidden = writing || thread || !account
     if (!host.isConnected) document.body.append(host)
+    if (thread) return
     if (!writing) {
       if(form) reset()
       if(location.pathname.toLowerCase()===account) collect()
@@ -218,6 +223,12 @@
     save.disabled = !account || !editor.value.trim()
     if(!editor.value) active=undefined
   }
+  // Keep the editor concealed while X creates the dialog and updates history.
+  document.addEventListener('click', event => {
+    if (home() && event.target.closest?.('[aria-label="Add another post"]')) {
+      root.setAttribute('xw-thread','')
+    }
+  },true)
   let pending = false
   new MutationObserver(()=>{
     if(!pending) {
