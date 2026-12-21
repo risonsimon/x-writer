@@ -12,7 +12,7 @@ If X gives your account a different editor, the editor may not appear.
 - Select the calendar icon to set the date and time. Check the time zone. Complete the schedule in X. Use View Scheduled Posts in the calendar to check the result.
 - Save draft stores only the text in Chrome on this device. Select a saved draft to edit it. Select × to delete it. Posting does not delete the saved copy. Check media, polls and schedule settings before you post.
 - Select My profile to update My posts. Writer stores up to 40 recent post excerpts and links from the profile in Chrome. The search button filters these entries and saved drafts.
-- Select Writer above New post to change the background. The background also changes every 10 minutes while the home tab is visible.
+- Select Writer above New post to change the background. The background also rotates on each reload and every 10 minutes while the home tab is visible.
 - Select the speech bubble for direct messages. Select the arrow marked Writer to return.
 
 Writer blocks the home timeline feed requests at the network layer and redirects Explore, search, trends, and notifications directly to the editor. Direct links to posts and profiles still work.

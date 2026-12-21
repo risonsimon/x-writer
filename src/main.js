@@ -3,7 +3,18 @@
 
   const root = document.documentElement
   const SCENE_COUNT = 4
+  const SCENE_KEY = 'xw:scene'
   let scene = 0
+
+  function nextSceneOnLoad() {
+    try {
+      const raw = localStorage.getItem(SCENE_KEY)
+      const prev = raw === null ? -1 : Number(raw)
+      return Number.isInteger(prev) && prev >= 0 ? (prev + 1) % SCENE_COUNT : 0
+    } catch {
+      return Math.floor(Math.random() * SCENE_COUNT)
+    }
+  }
 
   // Synchronous document_start paint guard: hide the home feed before first frame.
   const initialHome =
@@ -57,12 +68,13 @@
   })
 
   function setBackground(index) {
-    scene = index % SCENE_COUNT
+    scene = ((index % SCENE_COUNT) + SCENE_COUNT) % SCENE_COUNT
+    try { localStorage.setItem(SCENE_KEY, String(scene)) } catch {}
     ui.setScene(chrome.runtime.getURL('scenes/' + scene + '.webp'))
   }
 
-  // Start decoding scene 0 immediately at document_start so it is ready before body paints.
-  setBackground(0)
+  // Advance and start decoding the next scene synchronously at document_start so it never flashes.
+  setBackground(nextSceneOnLoad())
   ui.setVisibility({ home: initialHome, backdrop: initialHome, back: false })
 
   function updateNextSlotLabel() {
