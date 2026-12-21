@@ -20,7 +20,6 @@
   header{display:flex;align-items:center;margin-bottom:12px}
   header button{padding:0 10px}
   #brand{font-weight:650;font-size:19px;letter-spacing:-.7px;margin-right:auto;gap:6px}
-  small{font-size:13px;font-weight:400;color:#bbb}
   details{margin-top:24px}
   summary{list-style:none;color:#ccc;font-size:14px;gap:7px}
   summary::-webkit-details-marker{display:none}
@@ -40,7 +39,7 @@
   [hidden]{display:none!important}
   </style>
   <div id="home">
-  <aside><header><button id="brand" title="Next background">𝕏 Writer <small>⌄</small></button>
+  <aside><header><button id="brand" title="Next background">𝕏 Writer</button>
   <button id="find" title="Search drafts and posts">${icon('M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6')}</button>
   <button id="close" title="Hide sidebar">${rail}</button></header>
   <input hidden placeholder="Search drafts and posts" type="search">
