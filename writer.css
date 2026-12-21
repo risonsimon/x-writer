@@ -53,7 +53,8 @@ html[xw-home] [xw-path]:has(>[xw-form]) {
 @media(max-width:680px){[xw-form]{padding:0!important;width:calc(100% - 24px)!important}
 [xw-form] div:has(>[xw-post]){gap:4px!important}[xw-form] [xw-post]{min-width:55px}}
 html[xw-home] body>#stats-container {display:none!important}
-html[xw-home] body>div:not([xw-path]) article {visibility:hidden!important}
+/* X renders the quoted post as an article inside the compose dialog. */
+html[xw-home] body>div:not([xw-path]) article:not([role=dialog] article) {visibility:hidden!important}
 html[xw-home] [xw-path] {visibility:visible!important}
 @media(max-width:640px){
  html[xw-home] [xw-path]:has(>[xw-form]) {display:flex!important}
