@@ -1,0 +1,38 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "url": "https://x.com/home"
+      }
+    },
+    "condition": {
+      "regexFilter": "^https://(www\\.)?x\\.com/(notifications|explore|search|i/trends)(/|\\?|$)",
+      "resourceTypes": ["main_frame"]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "regexFilter": "^https://(www\\.)?x\\.com/i/api/graphql/[^/]+/(HomeTimeline|HomeLatestTimeline|ExplorePage)(\\?|$)",
+      "resourceTypes": ["xmlhttprequest"]
+    }
+  },
+  {
+    "id": 3,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "regexFilter": "^https://api\\.x\\.com/graphql/[^/]+/(ExplorePage|exploreSidebarQuery|newsSidebarQuery|whoToFollowListQuery|sportsRailScoresFollowsQuery)(\\?|$)",
+      "resourceTypes": ["xmlhttprequest"]
+    }
+  }
+]

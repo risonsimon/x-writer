@@ -15,9 +15,19 @@ If X gives your account a different editor, the editor may not appear.
 - Select Writer above New post to change the background. The background also changes every 10 minutes while the home tab is visible.
 - Select the speech bubble for direct messages. Select the arrow marked Writer to return.
 
-Writer hides the home timeline. X can still load it in the background. Writer redirects Explore, search and notifications to the editor. Direct links to posts and profiles still work.
+Writer blocks the home timeline feed requests at the network layer and redirects Explore, search, trends, and notifications directly to the editor. Direct links to posts and profiles still work.
 
 To restore the usual interface, disable X Writer at chrome://extensions and reload your X tabs. There is no time limit. Removing the extension deletes its local drafts.
+
+## Post queue
+
+1. Open **Post queue** in the sidebar. Add one or more daily times in the displayed time zone.
+2. Write a single post. Select **Queue** in the editor. Writer chooses the next unused daily time at least two minutes from now and applies a random ±2 minute offset so posts do not publish at the exact same minute.
+3. Check the date and time in the editor. Select **Schedule** to submit the post to X. Check **View Scheduled Posts** in the calendar to verify the result.
+
+Writer stores your times and reservations for each X account in this Chrome profile. The times follow the computer's time zone. Writer only tracks reservations made with Queue. It cannot see posts scheduled independently on X or from other devices.
+
+When you click Schedule, Writer reserves the time. If X rejects the post or you cancel it on X, select × by the dated reservation to release it. Removing a daily time or releasing a reservation does not cancel a scheduled post on X.
 
 ## License
 
