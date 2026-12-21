@@ -5,18 +5,11 @@
   const SCENE_COUNT = 4
   let scene = 0
 
-  function setBackground(index) {
-    scene = index % SCENE_COUNT
-    root.style.setProperty('--scene', 'url("' + chrome.runtime.getURL('scenes/' + scene + '.webp') + '")')
-  }
-
   // Synchronous document_start paint guard: hide the home feed before first frame.
-  root.setAttribute('xw', '')
-  root.toggleAttribute(
-    'xw-home',
+  const initialHome =
     routes.isHome(location.pathname) || routes.isComposing(location.pathname) || routes.isBlocked(location.pathname)
-  )
-  setBackground(0)
+  root.setAttribute('xw', '')
+  root.toggleAttribute('xw-home', initialHome)
 
   const store = storage.createStore(chrome.storage.local)
 
@@ -62,6 +55,15 @@
       if (activeDraftId === item.id) activeDraftId = undefined
     },
   })
+
+  function setBackground(index) {
+    scene = index % SCENE_COUNT
+    ui.setScene(chrome.runtime.getURL('scenes/' + scene + '.webp'))
+  }
+
+  // Start decoding scene 0 immediately at document_start so it is ready before body paints.
+  setBackground(0)
+  ui.setVisibility({ home: initialHome, backdrop: initialHome, back: false })
 
   function updateNextSlotLabel() {
     const { times, used } = store.snapshot()
@@ -313,7 +315,11 @@
 
     root.toggleAttribute('xw-home', writing || thread)
     root.toggleAttribute('xw-thread', thread)
-    ui.setVisibility({ home: writing, back: !writing && !thread && Boolean(account) })
+    ui.setVisibility({
+      home: writing,
+      backdrop: writing || thread,
+      back: !writing && !thread && Boolean(account),
+    })
 
     if (thread) {
       disconnectProfileObserver()

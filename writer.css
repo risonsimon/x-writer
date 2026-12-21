@@ -15,14 +15,6 @@ html[xw-home] {
   color-scheme: dark;
 }
 html[xw-home] body { background: transparent !important; }
-html[xw-home] body::before {
-  content: "";
-  position: fixed;
-  inset: var(--pad) var(--pad) var(--pad) var(--rail);
-  background: linear-gradient(#130e0c30, #130e0c30), var(--scene) center/cover no-repeat #201a18;
-  border-radius: 17px;
-  box-shadow: inset 0 0 0 1px #ffffff18;
-}
 
 /* Keep the timeline out of layout, paint, and scroll areas. */
 html[xw-home], html[xw-home] body {

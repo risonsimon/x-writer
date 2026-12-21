@@ -31,8 +31,12 @@
   #chat svg{width:31px;height:31px}
   #notice,#loading{left:50%;bottom:36px;transform:translateX(-50%);padding:12px 20px;border-radius:18px}
   #loading{bottom:50%;left:calc(50% + var(--rail)/2)}
+  #backdrop{position:fixed;inset:var(--pad) var(--pad) var(--pad) var(--rail);z-index:-1;border-radius:17px;overflow:hidden;background:#201a18;pointer-events:none;contain:strict;transform:translateZ(0)}
+  #backdrop::after{content:"";position:absolute;inset:0;background:linear-gradient(#130e0c30,#130e0c30);box-shadow:inset 0 0 0 1px #ffffff18;border-radius:inherit}
+  #bg{width:100%;height:100%;object-fit:cover;display:block}
   [hidden]{display:none!important}
   </style>
+  <div id="backdrop" hidden><img id="bg" alt="" decoding="sync"></div>
   <div id="home">
   <aside><header><button id="brand" title="Next background">𝕏 Writer</button>
   <button id="find" title="Search drafts and posts">${icon('M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6')}</button>
@@ -59,6 +63,8 @@
     const $ = selector => ui.querySelector(selector)
 
     const refs = {
+      backdrop: $('#backdrop'),
+      bg: $('#bg'),
       home: $('#home'),
       aside: $('aside'),
       brand: $('#brand'),
@@ -179,8 +185,13 @@
       refs.profile.href = href
     }
 
-    function setVisibility({ home, back, loading }) {
+    function setScene(url) {
+      if (refs.bg.src !== url) refs.bg.src = url
+    }
+
+    function setVisibility({ home, backdrop, back, loading }) {
       refs.home.hidden = !home
+      if (backdrop !== undefined) refs.backdrop.hidden = !backdrop
       refs.back.hidden = !back
       if (loading !== undefined) refs.loading.hidden = !loading
     }
@@ -236,6 +247,7 @@
       icon,
       ensureMounted,
       setCollapsed,
+      setScene,
       notify,
       openQueueSettings,
       renderNext,
