@@ -129,3 +129,46 @@ test('installFetchHook intercepts CreateTweet end-to-end and emits sent event', 
   assert.equal(json.data.create_tweet.tweet_results.rest_id, '777')
   assert.deepEqual(dispatched, [SENT_EVENT])
 })
+
+test('installFetchHook leaves win.fetch unpatched unless richtext is active and restores it after clearing or sending', async () => {
+  const listeners = new Map()
+  const fakeDoc = {
+    addEventListener(name, fn) { listeners.set(name, fn) },
+    dispatchEvent() {},
+  }
+
+  let lastPromise = null
+  const origFetch = url => {
+    if (url.includes('HomeTimeline')) {
+      lastPromise = Promise.reject(new TypeError('Failed to fetch'))
+    } else {
+      lastPromise = Promise.resolve(new Response('{"data":{}}', { status: 200 }))
+    }
+    return lastPromise
+  }
+  const fakeWin = { fetch: origFetch }
+
+  installFetchHook(fakeWin, fakeDoc)
+  // Native fetch stays completely untouched when no richtext formatting is active.
+  assert.equal(fakeWin.fetch, origFetch)
+
+  // Enabling richtext patches win.fetch; passthrough calls still return the exact underlying Promise.
+  listeners.get(STATE_EVENT)({
+    detail: JSON.stringify({
+      text: 'Bold hello',
+      richtextOptions: sampleRt,
+      noteTweetQueryId: 'NOTE_QID_12345678',
+    }),
+  })
+  assert.notEqual(fakeWin.fetch, origFetch)
+
+  const blockedPromise = fakeWin.fetch('https://x.com/i/api/graphql/QID/HomeTimeline')
+  assert.equal(blockedPromise, lastPromise)
+  await assert.rejects(blockedPromise, /Failed to fetch/)
+
+  // Clearing richtext restores native win.fetch immediately.
+  listeners.get(STATE_EVENT)({
+    detail: JSON.stringify({ text: 'Plain text', richtextOptions: null }),
+  })
+  assert.equal(fakeWin.fetch, origFetch)
+})

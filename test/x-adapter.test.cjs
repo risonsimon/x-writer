@@ -9,6 +9,7 @@ const {
   extractScheduledQueryId,
   extractScheduleUpdateQueryId,
   extractScheduleDeleteQueryId,
+  extractScheduledMutationOp,
   extractNoteTweetQueryId,
   extractScheduledChunkImport,
   parseScheduledPosts,
@@ -290,4 +291,24 @@ test('parseScheduledPosts preserves richtext spans and update/delete mutations s
   })
   assert.equal(calls[1].url, 'https://api.x.com/graphql/DELETE_SCHED_123456/deleteScheduledTweetMutation')
   assert.deepEqual(calls[1].body.variables, { scheduled_tweet_id: '888' })
+})
+
+test('extractScheduledMutationOp matches native scheduled tweet GraphQL mutation URLs only', () => {
+  assert.equal(
+    extractScheduledMutationOp('https://api.x.com/graphql/abc123/deleteScheduledTweetMutation'),
+    'deleteScheduledTweetMutation'
+  )
+  assert.equal(
+    extractScheduledMutationOp('https://api.x.com/graphql/abc123/scheduleTweetCreateMutation?foo=1'),
+    'scheduleTweetCreateMutation'
+  )
+  assert.equal(
+    extractScheduledMutationOp('https://x.com/i/api/graphql/abc123/DeleteScheduledTweet'),
+    'DeleteScheduledTweet'
+  )
+  assert.equal(
+    extractScheduledMutationOp('https://api.x.com/graphql/abc123/scheduledPostsQuery?variables=%7B%7D'),
+    null
+  )
+  assert.equal(extractScheduledMutationOp('https://api.x.com/1.1/jot/client_event.json'), null)
 })

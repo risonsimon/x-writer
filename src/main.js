@@ -331,8 +331,9 @@
   }
 
   function updateNextSlotLabel() {
-    const { times, used } = store.snapshot()
-    const next = schedule.nextSlot(times, used)
+    const { times } = store.snapshot()
+    const occupied = store.getOccupiedSlots()
+    const next = schedule.nextSlot(times, occupied)
     ui.renderNext(next, schedule.formatSlotLabel)
     if (queueBtn) {
       queueBtn.title = next ? 'Queue for ' + schedule.formatSlotLabel(next) + ' (±2m)' : 'Set daily posting times'
@@ -340,9 +341,10 @@
   }
 
   function renderQueueSection() {
-    const { times, used } = store.snapshot()
+    const { times } = store.snapshot()
+    const pending = store.getPendingSlots()
     updateNextSlotLabel()
-    ui.renderQueue(times, used, schedule.formatSlotLabel)
+    ui.renderQueue(times, pending, schedule.formatSlotLabel)
   }
 
   function renderScheduledSection() {
@@ -366,6 +368,7 @@
     }
 
     const targetAccount = account
+    const fetchStartedAt = Date.now()
     scheduledLoading = true
     scheduledError = false
     renderScheduledSection()
@@ -381,11 +384,13 @@
         }
         lastScheduledFetchAt = Date.now()
         scheduledError = false
-        if (!xAdapter.scheduledPostsEqual(store.snapshot().scheduled, items)) {
+        const previousScheduled = store.snapshot().scheduled
+        const changed = !xAdapter.scheduledPostsEqual(previousScheduled, items)
+        if (changed) {
           await store.saveScheduled(items)
-          return true
         }
-        return false
+        await store.reconcileSlots(items, { previousScheduled, fetchStartedAt })
+        return changed
       } catch {
         if (targetAccount === account) scheduledError = true
         return false
@@ -463,6 +468,8 @@
       return
     }
 
+    const target = editingScheduled
+    const spans = homeRt.getSpans()
     savingScheduled = true
     if (updateBtn) {
       updateBtn.disabled = true
@@ -470,13 +477,28 @@
     }
     try {
       await xAdapter.updateScheduledPost({
-        id: editingScheduled.id,
+        id: target.id,
         text,
         executeAt,
         richtextOptions: homeRt.getRichtextOptions(),
-        mediaIds: editingScheduled.mediaIds || null,
-        attachmentUrl: editingScheduled.attachmentUrl || null,
+        mediaIds: target.mediaIds || null,
+        attachmentUrl: target.attachmentUrl || null,
       })
+      const updatedItem = { ...target, text, executeAt }
+      if (spans.length) updatedItem.spans = spans
+      else delete updatedItem.spans
+      const nextScheduled = store.snapshot().scheduled
+        .map(item => (item.id === target.id ? updatedItem : item))
+        .toSorted((a, b) => {
+          if (a.executeAt !== null && b.executeAt !== null && a.executeAt !== b.executeAt) return a.executeAt - b.executeAt
+          if (a.executeAt !== null && b.executeAt === null) return -1
+          if (a.executeAt === null && b.executeAt !== null) return 1
+          return a.id.localeCompare(b.id)
+        })
+      await store.saveScheduled(nextScheduled)
+      if (target.executeAt && target.executeAt !== executeAt) {
+        await store.releaseMatchingSlots(target.executeAt, { keepScheduled: nextScheduled })
+      }
       ui.notify('Scheduled post updated')
       exitScheduledEditMode({ clearText: true })
       refreshScheduledPosts({ force: true })
@@ -493,10 +515,14 @@
   async function deleteScheduledEdit() {
     if (!editingScheduled || savingScheduled) return
     if (!confirm('Delete this scheduled post on X?')) return
+    const target = editingScheduled
     savingScheduled = true
     if (updateBtn) updateBtn.disabled = true
     try {
-      await xAdapter.deleteScheduledPost({ id: editingScheduled.id })
+      await xAdapter.deleteScheduledPost({ id: target.id })
+      const remaining = store.snapshot().scheduled.filter(item => item.id !== target.id)
+      await store.saveScheduled(remaining)
+      await store.releaseMatchingSlots(target.executeAt, { keepScheduled: remaining })
       ui.notify('Scheduled post deleted')
       exitScheduledEditMode({ clearText: true })
       refreshScheduledPosts({ force: true })
@@ -616,15 +642,16 @@
 
   async function enqueuePost() {
     if (busy || !account || editingScheduled) return
-    const { times, used } = store.snapshot()
-    const baseDate = schedule.nextSlot(times, used)
+    const { times } = store.snapshot()
+    const occupied = store.getOccupiedSlots()
+    const baseDate = schedule.nextSlot(times, occupied)
     if (!baseDate) {
       ui.openQueueSettings()
       return
     }
     if (!editor?.value.trim()) return ui.notify('Write a post first.')
     if (schedule.scheduledLabel(form)) return ui.notify('Remove the current schedule first.')
-    const date = schedule.applyJitter(baseDate, { used })
+    const date = schedule.applyJitter(baseDate, { used: occupied })
     busy = true
     prepared = null
     try {
@@ -979,7 +1006,7 @@
     if (areaName !== 'local') return
     const { queueChanged, draftsChanged, postsChanged, scheduledChanged } = store.applyChanges(changes)
     const state = store.snapshot()
-    if (queueChanged) renderQueueSection()
+    if (queueChanged || scheduledChanged) renderQueueSection()
     if (scheduledChanged) renderScheduledSection()
     if (draftsChanged) ui.renderDrafts(state.drafts)
     if (postsChanged) ui.renderPosts(state.posts)
@@ -1010,6 +1037,30 @@
     activeRtController()?.clearFormatting()
   })
 
+  // Observe X's own scheduled-post mutations via PerformanceObserver (zero window.fetch patching).
+  if (typeof PerformanceObserver !== 'undefined') {
+    try {
+      const scheduledMutationObserver = new PerformanceObserver(list => {
+        if (!account || savingScheduled) return
+        for (const entry of list.getEntries()) {
+          const op = xAdapter.extractScheduledMutationOp(entry.name)
+          if (!op) continue
+          clearTimeout(scheduledSubmitTimer)
+          clearTimeout(scheduledFollowupTimer)
+          refreshScheduledPosts({ force: true }).then(changed => {
+            if (!changed && (op === 'scheduleTweetCreateMutation' || op === 'CreateScheduledTweet')) {
+              scheduledFollowupTimer = setTimeout(() => {
+                refreshScheduledPosts({ force: true })
+              }, 2500)
+            }
+          })
+          break
+        }
+      })
+      scheduledMutationObserver.observe({ type: 'resource', buffered: false })
+    } catch {}
+  }
+
   // Keep the editor concealed while X creates the thread dialog and updates history.
   document.addEventListener('click', event => {
     if (routes.isHome(location.pathname) && event.target.closest?.('[aria-label="Add another post"]')) {
@@ -1037,7 +1088,10 @@
       updateNextSlotLabel()
       renderScheduledSection()
       const nowMs = Date.now()
-      if (store.snapshot().scheduled.some(item => item.executeAt && item.executeAt <= nowMs)) {
+      if (
+        store.snapshot().scheduled.some(item => item.executeAt && item.executeAt <= nowMs) ||
+        (!scheduledError && store.hasUnconfirmedSlotOlderThan(15_000, nowMs))
+      ) {
         refreshScheduledPosts({ force: true })
       }
     }

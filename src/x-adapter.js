@@ -116,8 +116,15 @@
   const SCHED_API_CACHE_KEY = 'xw:sched-api'
   const NOTETWEET_QID_CACHE_KEY = 'xw:notetweet-qid'
   const HIDDEN_SCHEDULED_STATES = new Set(['Canceled', 'Completed', 'Dismissed', 'Draft'])
+  const SCHEDULED_MUTATION_URL_RE =
+    /\/graphql\/[^/]+\/(scheduleTweetCreateMutation|scheduleTweetUpdateMutation|deleteScheduledTweetMutation|CreateScheduledTweet|EditScheduledTweet|DeleteScheduledTweet)(?:[?#]|$)/
   let cachedScheduledApi = null
   let cachedNoteTweetQid = null
+
+  function extractScheduledMutationOp(urlString) {
+    const match = SCHEDULED_MUTATION_URL_RE.exec(String(urlString || ''))
+    return match ? match[1] : null
+  }
 
   function getCsrfToken(cookieStr = typeof document !== 'undefined' ? document.cookie : '') {
     const match = /(?:^|;\s*)ct0=([^;]+)/.exec(String(cookieStr || ''))
@@ -632,6 +639,7 @@
     extractScheduledQueryId,
     extractScheduleUpdateQueryId,
     extractScheduleDeleteQueryId,
+    extractScheduledMutationOp,
     extractNoteTweetQueryId,
     extractScheduledChunkImport,
     parseScheduledPosts,

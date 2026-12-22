@@ -103,32 +103,25 @@
     if (!win || typeof win.fetch !== 'function' || win.__xwRichtextHooked) return
     win.__xwRichtextHooked = true
 
-    if (doc) {
-      doc.addEventListener(STATE_EVENT, event => {
-        try {
-          const detail = typeof event.detail === 'string' ? JSON.parse(event.detail) : event.detail
-          if (!detail || typeof detail !== 'object') return
-          state.text = typeof detail.text === 'string' ? detail.text : ''
-          state.richtextOptions = detail.richtextOptions?.richtext_tags?.length ? detail.richtextOptions : null
-          if (detail.noteTweetQueryId) state.noteTweetQueryId = detail.noteTweetQueryId
-        } catch {}
-      })
+    const origFetch = win.fetch
+
+    function setFetchHooked(active) {
+      if (active) {
+        if (win.fetch !== xwFetch) win.fetch = xwFetch
+      } else if (win.fetch === xwFetch) {
+        win.fetch = origFetch
+      }
     }
 
-    const origFetch = win.fetch.bind(win)
-    win.fetch = async function xwFetch(input, init) {
-      if (!state.richtextOptions?.richtext_tags?.length) {
-        return origFetch(input, init)
-      }
+    function passThrough(args) {
+      const promise = Reflect.apply(origFetch, win, args)
+      // Mark the direct Promise handled without altering its rejection for callers,
+      // so fire-and-forget page fetches blocked by DNR/adblockers are not reported here.
+      if (promise && typeof promise.catch === 'function') promise.catch(() => {})
+      return promise
+    }
 
-      const isRequest = typeof Request !== 'undefined' && input instanceof Request
-      const rawUrl = isRequest ? input.url : String(input)
-      const method = (init?.method || (isRequest ? input.method : 'GET')).toUpperCase()
-      if (method !== 'POST') return origFetch(input, init)
-
-      const opInfo = parseGraphqlOperation(rawUrl)
-      if (!opInfo || !TARGET_OPS.has(opInfo.opName)) return origFetch(input, init)
-
+    async function fetchWithRichtext(input, init, isRequest, opInfo) {
       let bodyText = null
       if (typeof init?.body === 'string') {
         bodyText = init.body
@@ -139,7 +132,9 @@
       }
 
       const transformed = transformGraphqlPayload(opInfo, bodyText, state)
-      if (!transformed) return origFetch(input, init)
+      if (!transformed) {
+        return passThrough(init === undefined ? [input] : [input, init])
+      }
 
       const nextInit = isRequest
         ? {
@@ -155,10 +150,11 @@
           }
         : { ...init, body: transformed.body }
 
-      const response = await origFetch(transformed.url, nextInit)
+      const response = await Reflect.apply(origFetch, win, [transformed.url, nextInit])
 
       if (response.ok) {
         state.richtextOptions = null
+        setFetchHooked(false)
         if (doc) {
           doc.dispatchEvent(new CustomEvent(SENT_EVENT, { detail: JSON.stringify({ op: opInfo.opName }) }))
         }
@@ -181,6 +177,42 @@
       }
 
       return response
+    }
+
+    // Only attached to win.fetch while richtext formatting is active so normal page
+    // fetches (including DNR-blocked feed/sidebar requests) invoke native fetch directly.
+    function xwFetch(input, init) {
+      if (!state.richtextOptions?.richtext_tags?.length) {
+        setFetchHooked(false)
+        return passThrough(arguments)
+      }
+
+      const isRequest = typeof Request !== 'undefined' && input instanceof Request
+      const rawUrl = isRequest ? input.url : String(input)
+      const method = (init?.method || (isRequest ? input.method : 'GET')).toUpperCase()
+      if (method !== 'POST' || !rawUrl.includes('/graphql/')) {
+        return passThrough(arguments)
+      }
+
+      const opInfo = parseGraphqlOperation(rawUrl)
+      if (!opInfo || !TARGET_OPS.has(opInfo.opName)) {
+        return passThrough(arguments)
+      }
+
+      return fetchWithRichtext(input, init, isRequest, opInfo)
+    }
+
+    if (doc) {
+      doc.addEventListener(STATE_EVENT, event => {
+        try {
+          const detail = typeof event.detail === 'string' ? JSON.parse(event.detail) : event.detail
+          if (!detail || typeof detail !== 'object') return
+          state.text = typeof detail.text === 'string' ? detail.text : ''
+          state.richtextOptions = detail.richtextOptions?.richtext_tags?.length ? detail.richtextOptions : null
+          if (detail.noteTweetQueryId) state.noteTweetQueryId = detail.noteTweetQueryId
+          setFetchHooked(Boolean(state.richtextOptions))
+        } catch {}
+      })
     }
   }
 

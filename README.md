@@ -26,9 +26,9 @@ To restore the usual interface, disable X Writer at chrome://extensions and relo
 2. Write a single post. Select **Queue** in the editor. Writer chooses the next unused daily time at least two minutes from now and applies a random ±2 minute offset so posts do not publish at the exact same minute.
 3. Check the date and time in the editor. Select **Schedule** to submit the post to X. Check **View Scheduled Posts** in the calendar to verify the result.
 
-Writer stores your times and reservations for each X account in this Chrome profile. The times follow the computer's time zone. Writer only tracks reservations made with Queue. It cannot see posts scheduled independently on X or from other devices.
+Writer stores your daily times and pending reservations for each X account in this Chrome profile. The times follow the computer's time zone. Queue skips both your scheduled posts on X and any pending reservations, and frees a slot automatically when you delete or reschedule a post.
 
-When you click Schedule, Writer reserves the time. If X rejects the post or you cancel it on X, select × by the dated reservation to release it. Removing a daily time or releasing a reservation does not cancel a scheduled post on X.
+If a queued post is still pending confirmation (or X rejects it), you can also select × by the dated reservation in Post queue to release it immediately. Removing a daily time or releasing a reservation does not cancel a scheduled post on X.
 
 ## License
 
