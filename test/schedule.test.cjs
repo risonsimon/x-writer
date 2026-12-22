@@ -4,6 +4,9 @@ const {
   nextSlot,
   applyJitter,
   parseMonthLabel,
+  formatScheduledTime,
+  toDatetimeLocalValue,
+  parseDatetimeLocalValue,
   waitForControl,
   isDaySelected,
   scheduledLabel,
@@ -77,6 +80,24 @@ test('parseMonthLabel parses English month headers independently of timezone', (
   assert.ok(parseMonthLabel('February 2027') < parseMonthLabel('March 2027'))
   assert.equal(parseMonthLabel('Next month'), null)
   assert.equal(parseMonthLabel(''), null)
+})
+
+test('formatScheduledTime formats Today, Tomorrow, same-year, and next-year timestamps', () => {
+  const ref = new Date(2026, 11, 22, 10, 0)
+  assert.equal(formatScheduledTime(new Date(2026, 11, 22, 19, 8), ref), 'Today, 7:08 PM')
+  assert.equal(formatScheduledTime(new Date(2026, 11, 23, 9, 0), ref), 'Tomorrow, 9:00 AM')
+  assert.match(formatScheduledTime(new Date(2026, 11, 25, 14, 30), ref), /^Fri, Dec 25, 2:30\sPM$/)
+  assert.match(formatScheduledTime(new Date(2027, 0, 2, 8, 15), ref), /^Sat, Jan 2, 2027, 8:15\sAM$/)
+  assert.equal(formatScheduledTime(NaN, ref), '')
+})
+
+test('toDatetimeLocalValue and parseDatetimeLocalValue round-trip local wall-clock times', () => {
+  const stamp = +new Date(2026, 11, 22, 19, 8)
+  const local = toDatetimeLocalValue(stamp)
+  assert.equal(local, '2026-12-22T19:08')
+  assert.equal(parseDatetimeLocalValue(local), stamp)
+  assert.equal(parseDatetimeLocalValue('2026-02-31T10:00'), null)
+  assert.equal(parseDatetimeLocalValue('invalid'), null)
 })
 
 test('waitForControl resolves immediately when value is already present', async () => {

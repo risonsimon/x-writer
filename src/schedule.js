@@ -75,6 +75,71 @@
     })
   }
 
+  function isSameCalendarDay(a, b) {
+    return (
+      a.getFullYear() === b.getFullYear() &&
+      a.getMonth() === b.getMonth() &&
+      a.getDate() === b.getDate()
+    )
+  }
+
+  function formatScheduledTime(dateOrStamp, now = new Date()) {
+    const date = dateOrStamp instanceof Date ? dateOrStamp : new Date(dateOrStamp)
+    if (Number.isNaN(date.getTime())) return ''
+
+    const timeText = date.toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+    if (isSameCalendarDay(date, now)) return 'Today, ' + timeText
+
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+    if (isSameCalendarDay(date, tomorrow)) return 'Tomorrow, ' + timeText
+
+    const options = {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    }
+    if (date.getFullYear() !== now.getFullYear()) options.year = 'numeric'
+    return date.toLocaleString('en-US', options)
+  }
+
+  function pad2(n) {
+    return String(n).padStart(2, '0')
+  }
+
+  function toDatetimeLocalValue(dateOrStamp) {
+    const date = dateOrStamp instanceof Date ? dateOrStamp : new Date(dateOrStamp)
+    if (Number.isNaN(date.getTime())) return ''
+    return (
+      date.getFullYear() + '-' +
+      pad2(date.getMonth() + 1) + '-' +
+      pad2(date.getDate()) + 'T' +
+      pad2(date.getHours()) + ':' +
+      pad2(date.getMinutes())
+    )
+  }
+
+  function parseDatetimeLocalValue(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(value || '').trim())
+    if (!match) return null
+    const [, y, mo, d, h, mi] = match.map(Number)
+    const date = new Date(y, mo - 1, d, h, mi, 0, 0)
+    if (
+      date.getFullYear() !== y ||
+      date.getMonth() !== mo - 1 ||
+      date.getDate() !== d ||
+      date.getHours() !== h ||
+      date.getMinutes() !== mi
+    ) {
+      return null
+    }
+    return +date
+  }
+
   /**
    * Reacts on the exact DOM mutation microtask instead of polling every 60ms.
    */
@@ -218,6 +283,9 @@
     applyJitter,
     parseMonthLabel,
     formatSlotLabel,
+    formatScheduledTime,
+    toDatetimeLocalValue,
+    parseDatetimeLocalValue,
     waitForControl,
     isDaySelected,
     scheduledLabel,

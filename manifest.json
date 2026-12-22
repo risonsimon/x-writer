@@ -12,19 +12,28 @@
       "path": "rules.json"
     }]
   },
-  "content_scripts": [{
-    "matches": ["https://x.com/*", "https://www.x.com/*"],
-    "js": [
-      "src/routes.js",
-      "src/storage.js",
-      "src/schedule.js",
-      "src/sidebar.js",
-      "src/x-adapter.js",
-      "src/main.js"
-    ],
-    "css": ["writer.css"],
-    "run_at": "document_start"
-  }],
+  "content_scripts": [
+    {
+      "matches": ["https://x.com/*", "https://www.x.com/*"],
+      "js": ["src/page-hook.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://x.com/*", "https://www.x.com/*"],
+      "js": [
+        "src/routes.js",
+        "src/storage.js",
+        "src/schedule.js",
+        "src/richtext.js",
+        "src/sidebar.js",
+        "src/x-adapter.js",
+        "src/main.js"
+      ],
+      "css": ["writer.css"],
+      "run_at": "document_start"
+    }
+  ],
   "web_accessible_resources": [{
     "resources": ["scenes/*.webp"],
     "matches": ["https://x.com/*", "https://www.x.com/*"]

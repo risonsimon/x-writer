@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { isHome, isComposing, isBlocked, isProfile, navigateSpa } = require('../src/routes.js')
+const { isHome, isComposing, isBlocked, isProfile, scheduledPostPath, navigateSpa } = require('../src/routes.js')
 
 const rootDir = path.resolve(__dirname, '..')
 
@@ -26,12 +26,17 @@ test('route matchers classify X paths accurately', () => {
 
   assert.equal(isProfile('/Rison', '/rison'), true)
   assert.equal(isProfile('/rison/status/1', '/rison'), false)
+
+  assert.equal(scheduledPostPath('2135233294384140289'), '/compose/post?scheduled_tweet_id=2135233294384140289')
 })
 
-test('navigateSpa prefers live nav links, uses pushState+popstate for posts, and falls back for /i/chat', () => {
+test('navigateSpa prefers live nav links, uses pushState+popstate for posts and query routes, and falls back for /i/chat', () => {
   let clicked = false
   const docWithNav = {
-    querySelectorAll: () => [{ pathname: '/alice', click: () => { clicked = true } }],
+    querySelectorAll: () => [
+      { pathname: '/alice', click: () => { clicked = true } },
+      { pathname: '/compose/post', click: () => { throw new Error('should not click nav link when query params are present') } },
+    ],
   }
   assert.equal(navigateSpa('/alice', { doc: docWithNav, win: {} }), true)
   assert.equal(clicked, true)
@@ -39,15 +44,19 @@ test('navigateSpa prefers live nav links, uses pushState+popstate for posts, and
   const pushed = []
   const dispatched = []
   const fakeWin = {
-    location: { pathname: '/home' },
+    location: { pathname: '/home', search: '' },
     history: { pushState: (...args) => pushed.push(args) },
     PopStateEvent: class PopStateEvent { constructor(type) { this.type = type } },
     dispatchEvent: evt => dispatched.push(evt.type),
   }
   const emptyDoc = { querySelectorAll: () => [] }
   assert.equal(navigateSpa('/alice/status/123', { doc: emptyDoc, win: fakeWin }), true)
-  assert.deepEqual(pushed, [[null, '', '/alice/status/123']])
-  assert.deepEqual(dispatched, ['popstate'])
+  assert.equal(navigateSpa('/compose/post?scheduled_tweet_id=99', { doc: docWithNav, win: fakeWin }), true)
+  assert.deepEqual(pushed, [
+    [null, '', '/alice/status/123'],
+    [null, '', '/compose/post?scheduled_tweet_id=99'],
+  ])
+  assert.deepEqual(dispatched, ['popstate', 'popstate'])
 
   assert.equal(navigateSpa('/i/chat', { doc: emptyDoc, win: fakeWin }), false)
 })
@@ -58,8 +67,10 @@ test('manifest.json and rules.json are valid and reference existing files', () =
 
   assert.equal(manifest.manifest_version, 3)
   assert.ok(manifest.permissions.includes('declarativeNetRequestWithHostAccess'))
-  for (const script of manifest.content_scripts[0].js) {
-    assert.ok(fs.existsSync(path.join(rootDir, script)), `missing script ${script}`)
+  for (const entry of manifest.content_scripts) {
+    for (const script of entry.js || []) {
+      assert.ok(fs.existsSync(path.join(rootDir, script)), `missing script ${script}`)
+    }
   }
   for (let i = 0; i < 4; i++) {
     assert.ok(fs.existsSync(path.join(rootDir, `scenes/${i}.webp`)), `missing scenes/${i}.webp`)

@@ -1,9 +1,10 @@
 (() => {
-  const { routes, storage, schedule, sidebar: sidebarMod, xAdapter } = globalThis.__XWriter
+  const { routes, storage, schedule, richtext, sidebar: sidebarMod, xAdapter } = globalThis.__XWriter
 
   const root = document.documentElement
   const SCENE_COUNT = 4
   const SCENE_KEY = 'xw:scene'
+  const MAX_SCHEDULE_MONTHS = 18
   let scene = 0
 
   function nextSceneOnLoad() {
@@ -27,11 +28,35 @@
   let account = null
   let form = null
   let editor = null
+  let homeRt = null
   let saveBtn = null
   let queueBtn = null
   let activeDraftId = undefined
   let prepared = null
   let busy = false
+
+  // Inline scheduled post editing state (in home composer)
+  let editingScheduled = null
+  let editBar = null
+  let editTimeInput = null
+  let updateBtn = null
+  let savingScheduled = false
+
+  // Dialog composer rich-text state (for /compose/post dialogs: threads, media scheduled posts)
+  let dialogForm = null
+  let dialogEditor = null
+  let dialogRt = null
+  let dialogToolbarObserver = null
+
+  let noteTweetQueryId = null
+  let scheduledLoading = false
+  let scheduledError = false
+  let scheduledFetchPromise = null
+  let scheduledRefetchQueued = false
+  let lastScheduledFetchAt = 0
+  let scheduledSubmitTimer = null
+  let scheduledFollowupTimer = null
+  let wasComposing = false
 
   // Scoped observers (only active when actually needed — zero 1s polling, zero idle CPU).
   let bodyWaitObserver = null
@@ -42,9 +67,14 @@
   let profileDebounceTimer = null
   let syncQueued = false
 
+  const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '')
+
   const ui = sidebarMod.createSidebar({
     onBrandClick: () => setBackground(scene + 1),
-    onNewPost: () => loadDraft({ text: '' }),
+    onNewPost: () => {
+      if (editingScheduled) exitScheduledEditMode({ clearText: true })
+      else loadDraft({ text: '' })
+    },
     onNavigate: href => routes.navigateSpa(href),
     onAddTime: async time => {
       if (!account || !time) {
@@ -59,7 +89,9 @@
         store.releaseSlot(stamp)
       }
     },
+    onOpenScheduled: item => openScheduledPost(item),
     onLoadDraft: item => loadDraft(item),
+    onRetryScheduled: () => refreshScheduledPosts({ force: true, forceRediscover: true }),
     onDeleteDraft: async item => {
       if (!confirm('Delete this saved draft?')) return
       await store.deleteDraft(item.id)
@@ -77,6 +109,227 @@
   setBackground(nextSceneOnLoad())
   ui.setVisibility({ home: initialHome, backdrop: initialHome, back: false })
 
+  function publishRichtextState(text = '', spans = []) {
+    const richtextOptions = richtext.toRichtextOptions(spans, text)
+    document.dispatchEvent(new CustomEvent('xw:richtext-state', {
+      detail: JSON.stringify({
+        text,
+        richtextOptions,
+        noteTweetQueryId,
+      }),
+    }))
+  }
+
+  function activeRtController() {
+    if (dialogRt && dialogEditor?.isConnected && document.activeElement === dialogEditor) return dialogRt
+    if (homeRt && editor?.isConnected && document.activeElement === editor) return homeRt
+    if (dialogRt && dialogEditor?.isConnected) return dialogRt
+    if (homeRt && editor?.isConnected) return homeRt
+    return null
+  }
+
+  async function ensureNoteTweetQueryId() {
+    if (noteTweetQueryId) return noteTweetQueryId
+    const id = await xAdapter.discoverNoteTweetQueryId()
+    if (id) {
+      noteTweetQueryId = id
+      const active = activeRtController()
+      if (active) active.publish()
+    }
+    return id
+  }
+
+  /**
+   * Reusable native Bold/Italic controller attached to either the home composer
+   * or an X /compose/post dialog textarea.
+   */
+  function createRichTextController(el, { idPrefix = 'xw', onInputChange } = {}) {
+    let text = el.value || ''
+    let spans = []
+    let typingStyle = null
+    let lastSelectionKey = ''
+    let overlayEl = null
+    let overlayObserver = null
+    let paintingOverlay = false
+    let suppressInputDiff = false
+
+    const modHint = isMac ? '⌘' : 'Ctrl+'
+    const boldBtn = document.createElement('button')
+    boldBtn.id = idPrefix + '-bold'
+    boldBtn.className = 'xw-fmt-btn xw-fmt-bold'
+    boldBtn.type = 'button'
+    boldBtn.textContent = 'B'
+    boldBtn.title = `Bold (${modHint}B)`
+    boldBtn.setAttribute('aria-label', `Bold (${modHint}B)`)
+    boldBtn.setAttribute('aria-pressed', 'false')
+    boldBtn.onmousedown = e => e.preventDefault()
+    boldBtn.onclick = () => applyFormat('bold')
+
+    const italicBtn = document.createElement('button')
+    italicBtn.id = idPrefix + '-italic'
+    italicBtn.className = 'xw-fmt-btn xw-fmt-italic'
+    italicBtn.type = 'button'
+    italicBtn.textContent = 'I'
+    italicBtn.title = `Italic (${modHint}I)`
+    italicBtn.setAttribute('aria-label', `Italic (${modHint}I)`)
+    italicBtn.setAttribute('aria-pressed', 'false')
+    italicBtn.onmousedown = e => e.preventDefault()
+    italicBtn.onclick = () => applyFormat('italic')
+
+    function publish() {
+      publishRichtextState(text, spans)
+    }
+
+    function repaintOverlay() {
+      const nextOverlay = xAdapter.findComposerOverlay(el)
+      if (nextOverlay !== overlayEl) {
+        overlayObserver?.disconnect()
+        overlayObserver = null
+        overlayEl = nextOverlay
+        if (overlayEl) {
+          overlayObserver = new MutationObserver(() => {
+            if (paintingOverlay || !spans.length) return
+            repaintOverlay()
+          })
+          overlayObserver.observe(overlayEl, { childList: true })
+        }
+      }
+      if (!overlayEl) return
+      paintingOverlay = true
+      try {
+        richtext.applySpansToOverlay(overlayEl, text, spans)
+        el.toggleAttribute('xw-rt-overlay', spans.length > 0)
+      } finally {
+        paintingOverlay = false
+      }
+    }
+
+    function updateButtons() {
+      const start = el.selectionStart ?? 0
+      const end = el.selectionEnd ?? start
+      const active = richtext.getSelectionFormats(spans, el.value, start, end, typingStyle)
+      boldBtn.setAttribute('aria-pressed', String(active.bold))
+      italicBtn.setAttribute('aria-pressed', String(active.italic))
+    }
+
+    function handleSelectionUpdate() {
+      if (document.activeElement !== el) return
+      const start = el.selectionStart ?? 0
+      const end = el.selectionEnd ?? start
+      const key = start + ':' + end
+      if (key !== lastSelectionKey) {
+        lastSelectionKey = key
+        typingStyle = null
+      }
+      updateButtons()
+    }
+
+    function applyFormat(style) {
+      el.focus()
+      const currentVal = el.value
+      const start = el.selectionStart ?? 0
+      const end = el.selectionEnd ?? start
+      lastSelectionKey = start + ':' + end
+
+      if (currentVal !== text) {
+        spans = richtext.adjustSpansForTextDiff(text, currentVal, spans, { cursorAfter: start })
+        text = currentVal
+      }
+
+      if (start === end) {
+        const current = richtext.getSelectionFormats(spans, text, start, end, typingStyle)
+        typingStyle = { ...current, [style]: !current[style] }
+      } else {
+        typingStyle = null
+        spans = richtext.toggleFormat(spans, text, start, end, style)
+        repaintOverlay()
+        publish()
+        if (spans.length && !noteTweetQueryId) ensureNoteTweetQueryId()
+      }
+      updateButtons()
+    }
+
+    function onInput() {
+      if (!suppressInputDiff) {
+        const nextText = el.value
+        spans = richtext.adjustSpansForTextDiff(text, nextText, spans, {
+          cursorAfter: el.selectionStart,
+          typingStyle,
+        })
+        text = nextText
+        lastSelectionKey = (el.selectionStart ?? 0) + ':' + (el.selectionEnd ?? 0)
+        if (!nextText) typingStyle = null
+        repaintOverlay()
+        updateButtons()
+        publish()
+        if (spans.length && !noteTweetQueryId) ensureNoteTweetQueryId()
+      }
+      onInputChange?.()
+    }
+
+    function setTextAndSpans(nextText, nextSpans = []) {
+      suppressInputDiff = true
+      try {
+        xAdapter.setTextareaValue(el, nextText)
+      } finally {
+        suppressInputDiff = false
+      }
+      text = nextText
+      spans = richtext.normalizeSpans(nextSpans, nextText)
+      typingStyle = null
+      lastSelectionKey = (el.selectionStart ?? 0) + ':' + (el.selectionEnd ?? 0)
+      repaintOverlay()
+      updateButtons()
+      publish()
+      if (spans.length && !noteTweetQueryId) ensureNoteTweetQueryId()
+    }
+
+    function clearFormatting() {
+      spans = []
+      typingStyle = null
+      repaintOverlay()
+      updateButtons()
+      publish()
+    }
+
+    function destroy() {
+      overlayObserver?.disconnect()
+      overlayObserver = null
+      el.removeEventListener('input', onInput)
+      el.removeEventListener('keyup', handleSelectionUpdate)
+      el.removeEventListener('mouseup', handleSelectionUpdate)
+      el.removeEventListener('focus', handleSelectionUpdate)
+      el.removeAttribute('xw-rt-overlay')
+      boldBtn.remove()
+      italicBtn.remove()
+    }
+
+    el.addEventListener('input', onInput)
+    el.addEventListener('keyup', handleSelectionUpdate)
+    el.addEventListener('mouseup', handleSelectionUpdate)
+    el.addEventListener('focus', handleSelectionUpdate)
+
+    repaintOverlay()
+    updateButtons()
+
+    return {
+      el,
+      boldBtn,
+      italicBtn,
+      getText: () => text,
+      getSpans: () => spans,
+      getRichtextOptions: () => richtext.toRichtextOptions(spans, text),
+      applyFormat,
+      handleSelectionUpdate,
+      setTextAndSpans,
+      clearFormatting,
+      repaintOverlay,
+      updateButtons,
+      publish,
+      destroy,
+    }
+  }
+
   function updateNextSlotLabel() {
     const { times, used } = store.snapshot()
     const next = schedule.nextSlot(times, used)
@@ -92,14 +345,246 @@
     ui.renderQueue(times, used, schedule.formatSlotLabel)
   }
 
+  function renderScheduledSection() {
+    ui.renderScheduled(store.snapshot().scheduled, {
+      formatTime: schedule.formatScheduledTime,
+      getHref: routes.scheduledPostPath,
+      activeId: editingScheduled?.id || null,
+      loading: scheduledLoading,
+      error: scheduledError,
+    })
+  }
+
+  function refreshScheduledPosts({ force = false, forceRediscover = false } = {}) {
+    if (!account || store.snapshot().loadedAccount !== account) return Promise.resolve(false)
+    if (!force && lastScheduledFetchAt && Date.now() - lastScheduledFetchAt < 30_000) {
+      return Promise.resolve(false)
+    }
+    if (scheduledFetchPromise) {
+      if (force) scheduledRefetchQueued = true
+      return scheduledFetchPromise
+    }
+
+    const targetAccount = account
+    scheduledLoading = true
+    scheduledError = false
+    renderScheduledSection()
+
+    scheduledFetchPromise = (async () => {
+      try {
+        const items = await xAdapter.fetchScheduledPosts({ forceRediscover })
+        if (targetAccount !== account) return false
+        if (items === null) {
+          // If the composer has not finished loading X's chunks yet, wait for mountComposer to retry.
+          scheduledError = Boolean(editor?.isConnected)
+          return false
+        }
+        lastScheduledFetchAt = Date.now()
+        scheduledError = false
+        if (!xAdapter.scheduledPostsEqual(store.snapshot().scheduled, items)) {
+          await store.saveScheduled(items)
+          return true
+        }
+        return false
+      } catch {
+        if (targetAccount === account) scheduledError = true
+        return false
+      } finally {
+        scheduledLoading = false
+        scheduledFetchPromise = null
+        if (targetAccount === account) renderScheduledSection()
+        if (scheduledRefetchQueued) {
+          scheduledRefetchQueued = false
+          refreshScheduledPosts({ force: true })
+        }
+      }
+    })()
+
+    return scheduledFetchPromise
+  }
+
+  function schedulePostRefreshAfterSubmit() {
+    clearTimeout(scheduledSubmitTimer)
+    clearTimeout(scheduledFollowupTimer)
+    scheduledSubmitTimer = setTimeout(async () => {
+      const changed = await refreshScheduledPosts({ force: true })
+      if (!changed) {
+        scheduledFollowupTimer = setTimeout(() => {
+          refreshScheduledPosts({ force: true })
+        }, 2500)
+      }
+    }, 1500)
+  }
+
   function updateSaveButtonState() {
     if (!saveBtn || !editor) return
     saveBtn.disabled = !account || !editor.value.trim()
-    if (!editor.value) activeDraftId = undefined
+    if (updateBtn && editingScheduled) {
+      updateBtn.disabled = savingScheduled || (!editor.value.trim() && !editingScheduled.mediaIds?.length)
+    }
+    if (!editor.value && !editingScheduled) activeDraftId = undefined
+  }
+
+  function exitScheduledEditMode({ clearText = false } = {}) {
+    if (!editingScheduled) return
+    editingScheduled = null
+    savingScheduled = false
+    editBar?.remove()
+    editBar = editTimeInput = null
+    updateBtn?.remove()
+    updateBtn = null
+    form?.removeAttribute('xw-editing-scheduled')
+    if (clearText && homeRt && editor) {
+      homeRt.setTextAndSpans('', [])
+    }
+    renderScheduledSection()
+    ensureComposerButtons()
+    updateSaveButtonState()
+  }
+
+  async function saveScheduledEdit() {
+    if (!editingScheduled || !editor || !homeRt || savingScheduled) return
+    const text = editor.value
+    if (!text.trim() && !editingScheduled.mediaIds?.length) {
+      ui.notify('Write a post first.')
+      return
+    }
+    const parsedTime = editTimeInput ? schedule.parseDatetimeLocalValue(editTimeInput.value) : null
+    const executeAt = parsedTime ?? editingScheduled.executeAt
+    const nowMs = Date.now()
+    const maxDate = new Date(nowMs)
+    maxDate.setMonth(maxDate.getMonth() + MAX_SCHEDULE_MONTHS)
+    if (!executeAt || executeAt <= nowMs + 60_000) {
+      ui.notify('Choose a scheduled time in the future.')
+      return
+    }
+    if (executeAt > +maxDate) {
+      ui.notify('You cannot schedule more than 18 months ahead.')
+      return
+    }
+
+    savingScheduled = true
+    if (updateBtn) {
+      updateBtn.disabled = true
+      updateBtn.textContent = 'Saving…'
+    }
+    try {
+      await xAdapter.updateScheduledPost({
+        id: editingScheduled.id,
+        text,
+        executeAt,
+        richtextOptions: homeRt.getRichtextOptions(),
+        mediaIds: editingScheduled.mediaIds || null,
+        attachmentUrl: editingScheduled.attachmentUrl || null,
+      })
+      ui.notify('Scheduled post updated')
+      exitScheduledEditMode({ clearText: true })
+      refreshScheduledPosts({ force: true })
+    } catch (error) {
+      ui.notify(error?.message || 'Could not update scheduled post')
+      savingScheduled = false
+      if (updateBtn) {
+        updateBtn.disabled = false
+        updateBtn.textContent = 'Update'
+      }
+    }
+  }
+
+  async function deleteScheduledEdit() {
+    if (!editingScheduled || savingScheduled) return
+    if (!confirm('Delete this scheduled post on X?')) return
+    savingScheduled = true
+    if (updateBtn) updateBtn.disabled = true
+    try {
+      await xAdapter.deleteScheduledPost({ id: editingScheduled.id })
+      ui.notify('Scheduled post deleted')
+      exitScheduledEditMode({ clearText: true })
+      refreshScheduledPosts({ force: true })
+    } catch (error) {
+      ui.notify(error?.message || 'Could not delete scheduled post')
+      savingScheduled = false
+      if (updateBtn) updateBtn.disabled = false
+    }
+  }
+
+  function mountScheduledEditUI(item) {
+    if (!form) return
+    editBar?.remove()
+    updateBtn?.remove()
+
+    editBar = document.createElement('div')
+    editBar.id = 'xw-edit-bar'
+
+    const label = document.createElement('span')
+    label.className = 'xw-edit-label'
+    label.textContent = item.hasMedia ? 'Editing scheduled post (media preserved)' : 'Editing scheduled post'
+
+    editTimeInput = document.createElement('input')
+    editTimeInput.id = 'xw-edit-time'
+    editTimeInput.type = 'datetime-local'
+    editTimeInput.setAttribute('aria-label', 'Scheduled date and time')
+    editTimeInput.value = schedule.toDatetimeLocalValue(item.executeAt)
+
+    const cancelBtn = document.createElement('button')
+    cancelBtn.id = 'xw-edit-cancel'
+    cancelBtn.type = 'button'
+    cancelBtn.textContent = 'Cancel'
+    cancelBtn.onclick = () => exitScheduledEditMode({ clearText: true })
+
+    const deleteBtn = document.createElement('button')
+    deleteBtn.id = 'xw-edit-delete'
+    deleteBtn.type = 'button'
+    deleteBtn.textContent = 'Delete'
+    deleteBtn.onclick = deleteScheduledEdit
+
+    editBar.append(label, editTimeInput, cancelBtn, deleteBtn)
+    form.prepend(editBar)
+
+    updateBtn = document.createElement('button')
+    updateBtn.id = 'xw-update'
+    updateBtn.type = 'button'
+    updateBtn.textContent = 'Update'
+    updateBtn.onclick = saveScheduledEdit
+
+    form.setAttribute('xw-editing-scheduled', '')
+    ensureComposerButtons()
+  }
+
+  function openScheduledPost(item) {
+    if (!item) return false
+    // Media-only unformatted scheduled posts open in X's /compose/post dialog (with B/I mounted there too)
+    // so the user can view/edit/remove attached media. Formatted posts and text-only scheduled posts
+    // open directly in X Writer's home composer.
+    if (item.hasMedia && !item.spans?.length) return false
+
+    if (!editor || !form || !homeRt) return false
+    if (xAdapter.hasAttachmentsOrPoll(form)) {
+      ui.notify('Remove attachments or polls before editing a scheduled post')
+      return true
+    }
+    if (
+      editor.value &&
+      (!editingScheduled || editingScheduled.id !== item.id) &&
+      editor.value !== item.text &&
+      !confirm('Replace the current text with this scheduled post?')
+    ) {
+      return true
+    }
+
+    editingScheduled = item
+    activeDraftId = undefined
+    prepared = null
+    homeRt.setTextAndSpans(item.text, item.spans || [])
+    mountScheduledEditUI(item)
+    renderScheduledSection()
+    updateSaveButtonState()
+    if (innerWidth < 800) ui.setCollapsed(true)
+    editor.focus()
+    return true
   }
 
   function loadDraft(item) {
-    if (!editor) return
+    if (!editor || !homeRt) return
     if (xAdapter.hasAttachmentsOrPoll(form)) {
       ui.notify('Remove attachments or polls before changing drafts')
       return
@@ -111,16 +596,18 @@
     ) {
       return
     }
-    xAdapter.setTextareaValue(editor, item.text)
+    if (editingScheduled) exitScheduledEditMode({ clearText: false })
+    homeRt.setTextAndSpans(item.text, item.spans || [])
     activeDraftId = item.id
+    updateSaveButtonState()
     if (innerWidth < 800) ui.setCollapsed(true)
   }
 
   async function saveDraft() {
-    if (!account || !editor?.value.trim()) return
+    if (!account || !editor?.value.trim() || !homeRt) return
     activeDraftId ||= crypto.randomUUID()
     try {
-      await store.saveDraft(activeDraftId, editor.value)
+      await store.saveDraft(activeDraftId, editor.value, homeRt.getSpans())
       ui.notify('Text draft saved on this device')
     } catch {
       ui.notify('Could not save this draft')
@@ -128,7 +615,7 @@
   }
 
   async function enqueuePost() {
-    if (busy || !account) return
+    if (busy || !account || editingScheduled) return
     const { times, used } = store.snapshot()
     const baseDate = schedule.nextSlot(times, used)
     if (!baseDate) {
@@ -154,17 +641,28 @@
   }
 
   function handleSubmission(event) {
-    if (!prepared || !xAdapter.isSubmissionEvent(event, form)) return
-    const { owner, stamp, selection } = prepared
-    if (owner !== account || schedule.scheduledLabel(form) !== selection) return
-    if (store.isSlotReserved(stamp)) {
+    if (editingScheduled && event.type === 'keydown' && (event.metaKey || event.ctrlKey) && event.key === 'Enter' && form?.contains(event.target)) {
       event.preventDefault()
       event.stopImmediatePropagation()
-      ui.notify('This time is reserved. Choose another time.')
+      saveScheduledEdit()
       return
     }
-    store.reserveSlot(owner, stamp)
-    prepared = null
+    if (!xAdapter.isSubmissionEvent(event, form)) return
+    const activeSchedule = schedule.scheduledLabel(form)
+    if (prepared) {
+      const { owner, stamp, selection } = prepared
+      if (owner === account && activeSchedule === selection) {
+        if (store.isSlotReserved(stamp)) {
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          ui.notify('This time is reserved. Choose another time.')
+          return
+        }
+        store.reserveSlot(owner, stamp)
+        prepared = null
+      }
+    }
+    if (activeSchedule) schedulePostRefreshAfterSubmit()
   }
 
   function disconnectComposerObservers() {
@@ -184,20 +682,42 @@
   function resetComposer() {
     disconnectComposerObservers()
     xAdapter.clearComposerPath(document, form)
+    editBar?.remove()
+    updateBtn?.remove()
+    homeRt?.destroy()
     queueBtn?.remove()
     saveBtn?.remove()
+    form?.removeAttribute('xw-editing-scheduled')
     prepared = null
+    editingScheduled = null
+    savingScheduled = false
+    editBar = editTimeInput = updateBtn = null
+    homeRt = null
     form = editor = saveBtn = queueBtn = activeDraftId = undefined
+    publishRichtextState('', [])
   }
 
   function ensureComposerButtons() {
-    if (!form || !saveBtn || !queueBtn) return false
+    if (!form || !homeRt || !saveBtn || !queueBtn) return false
     const post = xAdapter.findPostButton(form)
     if (!post) return false
-    if (saveBtn.nextSibling !== post || queueBtn.nextSibling !== saveBtn || !saveBtn.isConnected) {
+    const { boldBtn, italicBtn } = homeRt
+    const desired = editingScheduled && updateBtn
+      ? [boldBtn, italicBtn, updateBtn, queueBtn, saveBtn]
+      : [boldBtn, italicBtn, queueBtn, saveBtn]
+    let needsInsert = !saveBtn.isConnected || !boldBtn.isConnected || !italicBtn.isConnected || (editingScheduled && updateBtn && !updateBtn.isConnected)
+    if (!needsInsert) {
+      let cur = desired[0]
+      for (let i = 1; i < desired.length; i++) {
+        if (cur.nextSibling !== desired[i]) { needsInsert = true; break }
+        cur = desired[i]
+      }
+      if (cur.nextSibling !== post) needsInsert = true
+    }
+    if (needsInsert) {
       post.setAttribute('xw-post', '')
       post.parentElement?.setAttribute('xw-post-bar', '')
-      post.before(queueBtn, saveBtn)
+      post.before(...desired)
     }
     if (!toolbarObserver && post.parentElement) {
       toolbarObserver = new MutationObserver(() => {
@@ -207,6 +727,7 @@
       toolbarObserver.observe(post.parentElement, { childList: true })
     }
     updateSaveButtonState()
+    homeRt.updateButtons()
     return true
   }
 
@@ -218,6 +739,11 @@
 
     xAdapter.markComposerPath(form)
     el.placeholder = 'Write a post...'
+
+    homeRt = createRichTextController(el, {
+      idPrefix: 'xw',
+      onInputChange: updateSaveButtonState,
+    })
 
     saveBtn = document.createElement('button')
     saveBtn.id = 'xw-save'
@@ -234,12 +760,9 @@
     queueBtn.onclick = enqueuePost
 
     updateNextSlotLabel()
-    el.addEventListener('input', () => {
-      if (el !== editor) return
-      updateSaveButtonState()
-    })
-
     ensureComposerButtons()
+    ensureNoteTweetQueryId()
+    if (account && !lastScheduledFetchAt) refreshScheduledPosts({ force: true })
 
     // Watch direct childList on every ancestor from form up to document.body (non-subtree!)
     // plus xw-form attribute changes. Zero subtree overhead while typing, yet reacts in the
@@ -257,19 +780,66 @@
     }
   }
 
+  function resetDialogComposer() {
+    dialogToolbarObserver?.disconnect()
+    dialogToolbarObserver = null
+    dialogRt?.destroy()
+    dialogRt = null
+    dialogForm = null
+    dialogEditor = null
+    if (homeRt && editor?.isConnected) homeRt.publish()
+    else publishRichtextState('', [])
+  }
+
+  function ensureDialogButtons() {
+    if (!dialogForm || !dialogRt) return false
+    const post = xAdapter.findPostButton(dialogForm)
+    if (!post) return false
+    const { boldBtn, italicBtn } = dialogRt
+    if (italicBtn.nextSibling !== post || boldBtn.nextSibling !== italicBtn || !boldBtn.isConnected) {
+      post.before(boldBtn, italicBtn)
+    }
+    if (!dialogToolbarObserver && post.parentElement) {
+      dialogToolbarObserver = new MutationObserver(() => {
+        if (!dialogForm?.isConnected) {
+          resetDialogComposer()
+          return
+        }
+        ensureDialogButtons()
+      })
+      dialogToolbarObserver.observe(post.parentElement, { childList: true })
+    }
+    dialogRt.updateButtons()
+    return true
+  }
+
+  function mountDialogComposer(el) {
+    resetDialogComposer()
+    dialogEditor = el
+    dialogForm = el.closest('form')
+    if (!dialogForm) return
+    dialogRt = createRichTextController(el, { idPrefix: 'xw-dlg' })
+    ensureDialogButtons()
+    ensureNoteTweetQueryId()
+  }
+
   async function syncAccount() {
     const found = xAdapter.findAccountHandle(document)
     if (!found || found.account === account) return
     account = found.account
     activeDraftId = undefined
+    lastScheduledFetchAt = 0
+    scheduledError = false
     ui.setProfileHref(found.href)
     const state = await store.loadAccount(account)
     if (state.loadedAccount !== account) return
     renderQueueSection()
+    renderScheduledSection()
     ui.renderDrafts(state.drafts)
     ui.renderPosts(state.posts)
     updateSaveButtonState()
     collectPostsIfProfile()
+    refreshScheduledPosts({ force: true })
   }
 
   function collectPostsIfProfile() {
@@ -324,6 +894,8 @@
     const loggedOut = xAdapter.isLoggedOut(document)
     const writing = routes.isHome(path) && !loggedOut
     const thread = routes.isComposing(path)
+    const returnedFromCompose = wasComposing && writing
+    wasComposing = thread
 
     root.toggleAttribute('xw-home', writing || thread)
     root.toggleAttribute('xw-thread', thread)
@@ -333,11 +905,29 @@
       back: !writing && !thread && Boolean(account),
     })
 
+    if (returnedFromCompose && account) {
+      refreshScheduledPosts({ force: true })
+    }
+
     if (thread) {
       disconnectProfileObserver()
-      setBootObserverActive(!account)
+      const dlgEl = xAdapter.findDialogComposerTextarea(document)
+      let dialogMounted = false
+      if (dlgEl) {
+        if (dlgEl !== dialogEditor) {
+          mountDialogComposer(dlgEl)
+          dialogMounted = Boolean(dialogRt?.boldBtn?.isConnected && dialogRt?.italicBtn?.isConnected)
+        } else {
+          dialogMounted = ensureDialogButtons()
+        }
+      } else if (dialogEditor) {
+        resetDialogComposer()
+      }
+      setBootObserverActive(!account || !dialogMounted)
       return
     }
+
+    if (dialogEditor) resetDialogComposer()
 
     if (!writing) {
       if (form) resetComposer()
@@ -366,7 +956,7 @@
     let buttonsMounted = false
     if (el !== editor) {
       mountComposer(el)
-      buttonsMounted = Boolean(saveBtn?.isConnected && queueBtn?.isConnected)
+      buttonsMounted = Boolean(homeRt?.boldBtn?.isConnected && homeRt?.italicBtn?.isConnected && saveBtn?.isConnected && queueBtn?.isConnected)
     } else {
       buttonsMounted = ensureComposerButtons()
     }
@@ -387,9 +977,10 @@
   // Incremental storage listener: zero storage.get(null) scans, zero double refreshes.
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return
-    const { queueChanged, draftsChanged, postsChanged } = store.applyChanges(changes)
+    const { queueChanged, draftsChanged, postsChanged, scheduledChanged } = store.applyChanges(changes)
     const state = store.snapshot()
     if (queueChanged) renderQueueSection()
+    if (scheduledChanged) renderScheduledSection()
     if (draftsChanged) ui.renderDrafts(state.drafts)
     if (postsChanged) ui.renderPosts(state.posts)
   })
@@ -397,6 +988,27 @@
   // Reserve queued slots on BOTH button click AND Cmd/Ctrl+Enter submission.
   document.addEventListener('click', handleSubmission, true)
   document.addEventListener('keydown', handleSubmission, true)
+
+  // Native Bold (Cmd/Ctrl+B) and Italic (Cmd/Ctrl+I) shortcuts in capture phase (before x-web's no-op handlers).
+  document.addEventListener('keydown', event => {
+    if (event.isComposing) return
+    const rt = activeRtController()
+    if (!rt || document.activeElement !== rt.el) return
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
+    const key = event.key.toLowerCase()
+    if (key !== 'b' && key !== 'i') return
+    event.preventDefault()
+    event.stopPropagation()
+    rt.applyFormat(key === 'b' ? 'bold' : 'italic')
+  }, true)
+
+  document.addEventListener('selectionchange', () => {
+    activeRtController()?.handleSelectionUpdate()
+  })
+
+  document.addEventListener('xw:richtext-sent', () => {
+    activeRtController()?.clearFormatting()
+  })
 
   // Keep the editor concealed while X creates the thread dialog and updates history.
   document.addEventListener('click', event => {
@@ -412,9 +1024,23 @@
     window.addEventListener('popstate', scheduleSync)
   }
 
+  // Refresh scheduled posts when returning to the tab (throttled to 30s).
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && routes.isHome(location.pathname) && account) {
+      refreshScheduledPosts()
+    }
+  })
+
   // Lightweight time-of-day timers only (paused when tab is hidden).
   setInterval(() => {
-    if (!document.hidden && routes.isHome(location.pathname)) updateNextSlotLabel()
+    if (!document.hidden && routes.isHome(location.pathname)) {
+      updateNextSlotLabel()
+      renderScheduledSection()
+      const nowMs = Date.now()
+      if (store.snapshot().scheduled.some(item => item.executeAt && item.executeAt <= nowMs)) {
+        refreshScheduledPosts({ force: true })
+      }
+    }
   }, 30_000)
 
   setInterval(() => {

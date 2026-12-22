@@ -5,8 +5,10 @@
   const isComposing = pathname => /^\/compose\/(post|tweet)\/?$/.test(pathname)
   const isBlocked = pathname => /^\/(notifications|explore|search|i\/trends)(\/|$)/.test(pathname)
   const isProfile = (pathname, account) => Boolean(account) && pathname.toLowerCase() === account
+  const scheduledPostPath = id => '/compose/post?scheduled_tweet_id=' + encodeURIComponent(String(id))
 
   function findNativeNavLink(doc, path) {
+    if (path.includes('?')) return null
     const target = path.toLowerCase()
     const links = doc.querySelectorAll('nav a[href], header a[href]')
     for (const link of links) {
@@ -32,13 +34,13 @@
     // when X does not expose a live nav anchor for it.
     if (path === '/i/chat') return false
 
-    if (win.location && win.location.pathname === path) return true
+    if (win.location && (win.location.pathname + (win.location.search || '')) === path) return true
     win.history.pushState(null, '', path)
     win.dispatchEvent(new win.PopStateEvent('popstate'))
     return true
   }
 
-  const api = { isHome, isComposing, isBlocked, isProfile, findNativeNavLink, navigateSpa }
+  const api = { isHome, isComposing, isBlocked, isProfile, scheduledPostPath, findNativeNavLink, navigateSpa }
   XW.routes = api
   if (typeof module !== 'undefined' && module.exports) module.exports = api
 })()

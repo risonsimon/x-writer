@@ -8,6 +8,7 @@
     let used = []
     let drafts = []
     let posts = []
+    let scheduled = []
     const pendingRemovals = new Set()
 
     const prefix = () => account + ':'
@@ -19,7 +20,7 @@
     }
 
     function snapshot() {
-      return { account, loadedAccount, times, used, drafts, posts }
+      return { account, loadedAccount, times, used, drafts, posts, scheduled }
     }
 
     async function loadAccount(nextAccount) {
@@ -29,6 +30,7 @@
       used = []
       drafts = []
       posts = []
+      scheduled = []
       pendingRemovals.clear()
       if (!account) return snapshot()
 
@@ -46,6 +48,8 @@
           times = Array.isArray(value) ? value : []
         } else if (key === account + ':posts') {
           posts = Array.isArray(value) ? value : []
+        } else if (key === account + ':scheduled') {
+          scheduled = Array.isArray(value) ? value : []
         } else if (key.startsWith(sPrefix)) {
           const stamp = Number(key.slice(sPrefix.length))
           if (Number.isFinite(stamp) && stamp > currentNow) nextUsed.push(stamp)
@@ -72,7 +76,7 @@
      * Avoids full storage.get(null) reads and redundant UI re-renders.
      */
     function applyChanges(changes) {
-      const result = { queueChanged: false, draftsChanged: false, postsChanged: false }
+      const result = { queueChanged: false, draftsChanged: false, postsChanged: false, scheduledChanged: false }
       if (!account || !changes) return result
 
       const acctPrefix = prefix()
@@ -92,6 +96,9 @@
         } else if (key === account + ':posts') {
           posts = Array.isArray(change.newValue) ? change.newValue : []
           result.postsChanged = true
+        } else if (key === account + ':scheduled') {
+          scheduled = Array.isArray(change.newValue) ? change.newValue : []
+          result.scheduledChanged = true
         } else if (key.startsWith(sPrefix)) {
           const stamp = Number(key.slice(sPrefix.length))
           if (!Number.isFinite(stamp)) continue
@@ -140,9 +147,9 @@
       return area.remove(account + ':slot:' + stamp)
     }
 
-    async function saveDraft(id, text) {
+    async function saveDraft(id, text, spans = []) {
       if (!account) return null
-      const draft = { id, text, time: now() }
+      const draft = spans?.length ? { id, text, spans, time: now() } : { id, text, time: now() }
       await area.set({ [account + ':draft:' + id]: draft })
       return draft
     }
@@ -158,6 +165,12 @@
       await area.set({ [account + ':posts']: nextPosts })
     }
 
+    async function saveScheduled(nextScheduled) {
+      if (!account) return
+      scheduled = nextScheduled
+      await area.set({ [account + ':scheduled']: nextScheduled })
+    }
+
     return {
       snapshot,
       loadAccount,
@@ -170,6 +183,7 @@
       saveDraft,
       deleteDraft,
       savePosts,
+      saveScheduled,
     }
   }
 

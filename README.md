@@ -8,10 +8,11 @@
 Use the English X interface. The extension uses the X home page editor with a textarea.
 If X gives your account a different editor, the editor may not appear.
 
+- Select **B** / **I** in the editor (or press `⌘B` / `⌘I` on macOS, `Ctrl+B` / `Ctrl+I` on Windows/Linux) to apply native X Bold and Italic formatting. Formatting is shown live in the editor (including inside `/compose/post` dialogs), saved with local drafts, and sent using X's native `richtext_options` (requires X Premium for X to render native formatting on posts).
 - To start a thread, enter the first post and select +. Add each subsequent post in the X dialog. Select Post all only when the thread is ready.
-- Select the calendar icon to set the date and time. Check the time zone. Complete the schedule in X. Use View Scheduled Posts in the calendar to check the result.
+- Select the calendar icon to set the date and time. Check the time zone. Complete the schedule in X. Your upcoming scheduled posts appear in **Scheduled posts** in the sidebar with their scheduled time; select any entry to edit its text, Bold/Italic formatting, or scheduled time directly in the composer (or delete it).
 - Save draft stores only the text in Chrome on this device. Select a saved draft to edit it. Select × to delete it. Posting does not delete the saved copy. Check media, polls and schedule settings before you post.
-- Select My profile to update My posts. Writer stores up to 40 recent post excerpts and links from the profile in Chrome. The search button filters these entries and saved drafts.
+- Select My profile to update My posts. Writer stores up to 40 recent post excerpts and links from the profile in Chrome. The search button filters scheduled posts, saved drafts, and your posts.
 - Select Writer above New post to change the background. The background also rotates on each reload and every 10 minutes while the home tab is visible.
 - Select the speech bubble for direct messages. Select the arrow marked Writer to return.
 

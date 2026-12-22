@@ -101,7 +101,8 @@ html[xw-home] [xw-stage] {
   text-shadow: 0 1px 9px #000;
   color: white;
 }
-[xw-form] > div:first-child {
+[xw-form] > div:first-child:not(#xw-edit-bar),
+[xw-form] > #xw-edit-bar + div {
   max-height: 70vh;
   overflow: auto;
   scrollbar-width: thin;
@@ -118,6 +119,17 @@ html[xw-home] [xw-stage] {
 }
 [xw-form] div:has(> textarea) > div { color: #fff !important; }
 [xw-form] div:has(> textarea) { min-height: 64px; }
+[xw-form] textarea[xw-rt-overlay],
+[role=dialog] form textarea[xw-rt-overlay] {
+  color: transparent !important;
+  caret-color: #fafafa !important;
+}
+[data-xw-fmt="b"], [data-xw-fmt="bi"] {
+  text-shadow: 0.45px 0 0 currentColor, -0.45px 0 0 currentColor;
+}
+[data-xw-fmt="i"], [data-xw-fmt="bi"] {
+  font-style: italic;
+}
 [xw-form] button[aria-label] { color: #eee !important; }
 [xw-form] [xw-post] {
   background: white !important;
@@ -127,16 +139,94 @@ html[xw-home] [xw-stage] {
 }
 [xw-form] [xw-post]:disabled { opacity: .4 !important; }
 
-/* Injected composer buttons */
-#xw-save, #xw-queue {
+/* Scheduled post inline edit bar */
+#xw-edit-bar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 14px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid #ffffff1c;
+  font: 500 13px -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  color: #ddd;
+}
+#xw-edit-bar .xw-edit-label {
+  color: #bbb;
+  margin-right: auto;
+  white-space: nowrap;
+}
+#xw-edit-time {
+  background: #ffffff10;
+  color: #fff;
+  border: 1px solid #ffffff2b;
+  border-radius: 8px;
+  padding: 4px 8px;
+  font: 400 13px -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  color-scheme: dark;
+}
+#xw-edit-cancel, #xw-edit-delete {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 99px;
+  border: 1px solid #ffffff28;
+  background: #ffffff08;
+  color: #ddd;
+  font: 500 12.5px -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  cursor: pointer;
+}
+#xw-edit-cancel:hover { background: #ffffff1f; color: #fff; }
+#xw-edit-delete { color: #f7a494; border-color: #f7a49444; }
+#xw-edit-delete:hover { background: #f7a49422; color: #ffc2b6; }
+[xw-form][xw-editing-scheduled] [xw-post],
+[xw-form][xw-editing-scheduled] #xw-queue,
+[xw-form][xw-editing-scheduled] #xw-save {
+  display: none !important;
+}
+#xw-update {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  min-width: 84px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 99px;
+  background: #fff !important;
+  color: #141414 !important;
+  font: 600 14px -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#xw-update:hover { opacity: .92; }
+#xw-update:disabled { opacity: .4; cursor: default; }
+
+/* Injected composer buttons */
+.xw-fmt-btn, #xw-save, #xw-queue {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 6px;
   height: 36px;
   border-radius: 99px;
   font: 500 14px -apple-system, Arial, sans-serif;
   white-space: nowrap;
   cursor: pointer;
+}
+.xw-fmt-btn {
+  width: 34px;
+  padding: 0;
+  border: 1px solid #ffffff26;
+  color: #eee !important;
+  background: #ffffff06;
+  font-size: 15px;
+}
+.xw-fmt-bold { font-weight: 700; }
+.xw-fmt-italic { font-style: italic; font-family: Georgia, "Times New Roman", serif; }
+.xw-fmt-btn[aria-pressed="true"] {
+  background: #ffffff2e !important;
+  border-color: #ffffff80 !important;
+  color: #fff !important;
 }
 #xw-save {
   border: 1px solid #ffffff30;
@@ -152,7 +242,7 @@ html[xw-home] [xw-stage] {
   background: #ffffff0b;
   padding: 0 10px;
 }
-#xw-save:hover, #xw-queue:hover { background: #fff2; }
+.xw-fmt-btn:hover, #xw-save:hover, #xw-queue:hover { background: #fff2; }
 
 /* Thread dialog portal */
 html[xw-thread] { --rail: 9px !important; }
